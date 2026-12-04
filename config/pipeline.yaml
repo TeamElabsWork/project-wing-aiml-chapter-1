@@ -20,4 +20,3 @@ backends:
 
 limits:
   memory_retrieval_limit: 3  # Default limit of memory nodes retrieved per interaction turn
-
