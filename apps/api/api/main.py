@@ -4,8 +4,11 @@ Exposes /healthz, /v1/message, /v1/stream (SSE), /v1/webhooks/*, and /v1/approva
 """
 
 import json
-from typing import Any, AsyncIterator, Dict, Optional
+import logging
+import os
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, Optional
 
+import httpx
 from contracts.models import ApprovalResponse, Response
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -13,6 +16,32 @@ from orchestrator.pipeline import OrchestratorPipeline, create_pipeline
 from pydantic import BaseModel, Field
 
 from api.idempotency import IdempotencyStore, InMemoryIdempotencyStore
+
+logger = logging.getLogger(__name__)
+
+TelegramSender = Callable[[str, str], Awaitable[None]]
+
+
+async def send_telegram_message(chat_id: str, text: str) -> None:
+    """Send a reply to a Telegram chat using the Bot API."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN")
+
+    if not token:
+        logger.warning("TELEGRAM_BOT_TOKEN is not configured; skipping Telegram reply.")
+        return
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            url,
+            json={"chat_id": chat_id, "text": text},
+        )
+        response.raise_for_status()
+
+        result = response.json()
+        if not result.get("ok"):
+            raise RuntimeError("Telegram API rejected the sendMessage request.")
 
 
 class MessageRequest(BaseModel):
@@ -24,7 +53,7 @@ class MessageRequest(BaseModel):
     )
     user_id: str = Field(default="api-user", description="External user identifier.")
     session_id: Optional[str] = Field(default=None, description="Optional conversation session ID.")
-    metadata: Optional[Dict[str, Any]] = Field(
+    metadata: Dict[str, Any] = Field(
         default_factory=dict, description="Arbitrary context metadata."
     )
 
@@ -42,6 +71,7 @@ class ApprovalDecisionRequest(BaseModel):
 def create_app(
     pipeline: Optional[OrchestratorPipeline] = None,
     idempotency_store: Optional[IdempotencyStore] = None,
+    telegram_sender: Optional[TelegramSender] = None,
 ) -> FastAPI:
     """Create and configure the FastAPI application."""
     app = FastAPI(
@@ -52,6 +82,7 @@ def create_app(
 
     app_pipeline = pipeline or create_pipeline()
     app_idempotency = idempotency_store or InMemoryIdempotencyStore()
+    app_telegram_sender = telegram_sender or send_telegram_message
 
     @app.get("/healthz")
     async def healthz() -> Dict[str, str]:
@@ -140,9 +171,13 @@ def create_app(
             session_id=f"tg-{chat_id}",
             metadata={"telegram_chat_id": chat_id, "telegram_raw": data},
         )
+
         resp_dict = resp.model_dump(mode="json")
+        await app_telegram_sender(chat_id, resp.reply_text)
+
         if idem_key:
             await app_idempotency.set(idem_key, resp_dict)
+
         return resp_dict
 
     @app.post("/v1/webhooks/slack")
@@ -152,6 +187,7 @@ def create_app(
     ) -> Any:
         """Ingress webhook for Slack Events API with idempotency deduplication."""
         data = await request.json()
+
         # Handle Slack URL verification challenge
         if data.get("type") == "url_verification":
             return {"challenge": data.get("challenge")}
@@ -185,9 +221,11 @@ def create_app(
             session_id=f"slack-{channel}",
             metadata={"slack_channel": channel, "slack_raw": data},
         )
+
         resp_dict = resp.model_dump(mode="json")
         if idem_key:
             await app_idempotency.set(idem_key, resp_dict)
+
         return resp_dict
 
     @app.get("/v1/approvals/{request_id}")
@@ -218,6 +256,7 @@ def create_app(
         )
         if not res:
             return {"error": f"Request '{request_id}' not found.", "status": "not_found"}
+
         record: Dict[str, Any] = {
             "request_id": request_id,
             "approved": res.approved,
@@ -225,10 +264,12 @@ def create_app(
             "feedback": res.feedback,
             "status": "approved" if res.approved else "denied",
         }
+
         exec_results = getattr(app_pipeline.approval_manager, "execution_results", {})
         if request_id in exec_results:
             tr = exec_results[request_id]
             record["tool_result"] = tr.model_dump(mode="json")
+
         return record
 
     return app

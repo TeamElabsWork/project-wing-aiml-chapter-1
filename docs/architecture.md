@@ -1,7 +1,7 @@
 # Architecture Overview: Surface-Aware Agent Orchestration
 
 ## 1. Core Problem
-Traditional multi-agent systems treat input prompts identically regardless of whether they arrive from an IDE terminal, a Slack thread, a Telegram bot, or a web dashboard. 
+Traditional multi-agent systems treat input prompts identically regardless of whether they arrive from an IDE terminal, a Slack thread, a Telegram bot, or a web dashboard.
 
 **Surface-Aware Agent Orchestration** incorporates the origin surface, its operational affordances, urgency cues, multi-turn session state, and shared cross-surface episodic memory into every routing and execution decision.
 
