@@ -40,6 +40,8 @@ class ToolExecutor:
         tool_call: ToolCall,
         decision: RouteDecision,
         caller_persona: str,
+        surface: Optional[str] = None,
+        canonical_user_id: Optional[str] = None,
     ) -> ToolResult:
         # 1. Verify tool exists in catalog
         spec: Optional[ToolSpec] = ToolRegistry.get_spec(tool_call.tool_name)
@@ -52,11 +54,17 @@ class ToolExecutor:
                 error=f"Tool '{tool_call.tool_name}' not found in registry.",
             )
 
+        arguments = dict(tool_call.arguments)
+
+        if tool_call.tool_name == "github_pr":
+            arguments["surface"] = surface
+            arguments["canonical_user_id"] = canonical_user_id
+
         # 2. Build ActionRequest
         action = ActionRequest(
             call_id=tool_call.call_id,
             tool_name=tool_call.tool_name,
-            arguments=tool_call.arguments,
+            arguments=arguments,
             caller_persona=caller_persona,
         )
 
@@ -136,9 +144,9 @@ class ToolExecutor:
         # 7. Execute tool callable
         try:
             if inspect.iscoroutinefunction(func):
-                output = await func(**tool_call.arguments)
+                output = await func(**action.arguments)
             else:
-                output = func(**tool_call.arguments)
+                output = func(**action.arguments)
 
             return ToolResult(
                 call_id=tool_call.call_id,

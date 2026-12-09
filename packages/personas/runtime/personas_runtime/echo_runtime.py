@@ -136,6 +136,8 @@ class ScriptedRuntime:
                 tool_call=tool_call,
                 decision=decision,
                 caller_persona=persona.id,
+                surface=envelope.surface_context.surface_type,
+                canonical_user_id=envelope.user_id,
             )
             tool_results.append(result)
 
