@@ -1,6 +1,6 @@
 """Identity package: user mapping."""
 
-from identity.persistent_resolver import PersistentIdentityResolver
+from identity.persistent_resolver import PersistentIdentityResolver, ResolvedIdentity
 from identity.resolver import (
     IdentityResolver,
     IdentityResolverRegistry,
@@ -12,4 +12,5 @@ __all__ = [
     "IdentityResolverRegistry",
     "InMemoryIdentityResolver",
     "PersistentIdentityResolver",
+    "ResolvedIdentity",
 ]
